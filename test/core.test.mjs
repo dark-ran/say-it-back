@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { splitItems, numbers, numberMismatch, grounded, splitSpoken } from '../core.js';
+import { splitItems, numbers, numberMismatch, grounded, splitSpoken, maskNumbers } from '../core.js';
 const items = splitItems('검사 안내\n1. 전날 저녁은 7시 전에 흰죽을 드십시오. 자정 이후 금식합니다.\n- 신분증을 지참하세요.\n※ 생리 중이면 검사가 불가능합니다.');
 assert.deepEqual(items, ['전날 저녁은 7시 전에 흰죽을 드십시오.', '자정 이후 금식합니다.', '신분증을 지참하세요.', '생리 중이면 검사가 불가능합니다.']);
 assert.deepEqual(numbers('저녁 7시 전에'), [{ n: 19, u: '시' }]);
@@ -16,4 +16,7 @@ assert.ok(grounded('흰죽 아홉 시 전에', '전날 저녁은 흰죽 먹는�
 assert.ok(!grounded('혈압약은 먹어도 된다', '전날 저녁은 흰죽 먹는데'));
 assert.deepEqual(splitSpoken('음, 그러니까 전날은 죽 먹고, 밤에는 굶어요. 약은 네 번.'), ['그러니까 전날은 죽 먹고', '밤에는 굶어요.', '약은 네 번.']);
 assert.deepEqual(splitItems('오전 5시 이후에는 절대 금식하십시오. (물, 약 포함) (단, 혈압 약만 제외)'), ['오전 5시 이후에는 절대 금식하십시오. (물, 약 포함) (단, 혈압 약만 제외)']);
+assert.equal(maskNumbers('저녁식사는 7시 전에 드시고 자정 12시 이후 금식인가요?', '저녁식사는 반찬없이 7시 전에 흰죽을 드시고 자정 12시 이후 금식'), '저녁식사는 몇 시 전에 드시고 자정 몇 시 이후 금식인가요?');
+assert.equal(maskNumbers('물은 2L 드세요?', '저녁 7시'), '물은 2L 드세요?');
+assert.deepEqual(numbers('물은 500밀리만'), [{ n: 500, u: 'mL' }]);
 console.log('core 시험 통과');

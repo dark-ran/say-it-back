@@ -67,7 +67,7 @@ async function retry(i) {
     const said = $('#ra' + i).value.trim(); if (!said) return;
     $('#rj' + i).disabled = true; log('ai', `${i + 1}번 항목 다시 판정`);
     const r = await compareAnswer(c, current.its[i], q, said);
-    current.res[i] = { ...r, said: `(질문: ${q}) ${said}`, code: [`다시 말하기는 원문 중 "${r.part}" 부분과 비교했습니다`], retried: true }; log('sub', `${i + 1}번 항목: ${NAME[r.label]}`); render();
+    current.res[i] = { ...r, said: `(질문: ${q}) ${said}`, code: [`다시 말하기: AI가 원문에서 뽑은 정답 "${r.part}"과 ${r.by === 'code' ? '코드가 숫자를' : 'AI가 뜻을'} 비교했습니다`], retried: true }; log('sub', `${i + 1}번 항목: ${NAME[r.label]}`); render();
   };
 }
 

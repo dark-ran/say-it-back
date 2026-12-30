@@ -1,6 +1,6 @@
 // AI가 맡는 일(정확도를 잰 그대로의 지시문): ① 말을 문장으로 나누기 ② 문장마다 어느 항목 이야기인지 고르기 ③ 항목별로 원문과 비교 ④ 틀린 항목을 다시 묻는 질문 만들기
 import { chatJSON } from './llm.js';
-import { grounded, numberMismatch, splitSpoken, numbers, tidyNum } from './core.js';
+import { grounded, numberMismatch, splitSpoken, numbers, tidyNum, maskNumbers } from './core.js';
 
 const arr = (props, req) => ({ type: 'object', properties: props, required: req });
 
@@ -28,24 +28,24 @@ export async function compare(cfg, item, said) {
   return { label: j.label === 'ok' ? 'ok' : 'wrong', diff: tidyNum(j.diff || '') };
 }
 
-// 다시 말하기 ① 질문 만들기: 다르게 기억한 점만 묻고, 정답(원문 숫자)을 질문에 넣지 않는다. 넣으면 코드가 막고 다시 묻는다
+// 다시 말하기 ① 질문 만들기: AI가 다르게 기억한 점을 묻는 질문을 만들고, 원문 숫자가 질문에 들어가면 코드가 "몇"으로 가린다
 export async function askBack(cfg, item, diff) {
-  const sys = '안내문 항목과, 사람이 그 항목을 기억할 때 틀리거나 빠뜨린 점이 있다. 그 점을 제대로 기억하는지 확인하는 짧은 질문 한 문장을 만든다. 정답이 되는 숫자·시각·조건은 질문에 절대 넣지 않는다. 존댓말로.';
-  const user = `[항목]\n${item}\n\n[틀리거나 빠뜨린 점]\n${diff || '이 항목을 말하지 않음'}`;
-  const nums = new Set(numbers(item).map(x => x.n + x.u));
-  for (let k = 0; k < 2; k++) {
-    const j = await chatJSON(cfg, sys, user, arr({ q: { type: 'string' } }, ['q']));
-    const q = tidyNum(j.q || '');
-    if (q && !numbers(q).some(x => nums.has(x.n + x.u))) return q;
-  }
-  return '이 항목은 어떻게 하라고 했는지 다시 말해 주세요.';
+  const j = await chatJSON(cfg, '안내문 항목과, 사람이 그 항목을 기억할 때 틀리거나 빠뜨린 점이 있다. 그 점 하나를 제대로 기억하는지 묻는 짧은 질문 한 문장을 만든다. 정답은 질문에 넣지 않는다. 존댓말로.',
+    `[항목]\n${item}\n\n[틀리거나 빠뜨린 점]\n${diff || '이 항목을 말하지 않음'}`, arr({ q: { type: 'string' } }, ['q']));
+  return maskNumbers(tidyNum(j.q || '이 항목은 어떻게 하라고 했는지 다시 말해 주세요.'), item);
 }
 
-// 다시 말하기 ② 판정: AI가 원문에서 질문의 정답 부분만 옮긴 뒤(원문에 있는지 코드가 확인), 정확도를 잰 비교(compare)로 답과 비교
+// 다시 말하기 ② 판정: AI가 질문의 정답을 원문에서 짧게 뽑는다. 정답에 숫자가 있으면 코드가 답의 숫자와 대조, 없으면 AI가 비교
 export async function compareAnswer(cfg, item, q, said) {
-  const j = await chatJSON(cfg, '안내문 원문과 질문이 있다. 질문에 대한 답이 되는 부분을 원문에서 그대로 짧게 옮긴다.', `[원문]\n${item}\n\n[질문]\n${q}`, arr({ part: { type: 'string' } }, ['part']));
-  const part = j.part && grounded(j.part, item) ? j.part : item;
-  return { ...(await compare(cfg, part, said)), part };
+  const j = await chatJSON(cfg, '안내문 원문과 질문이 있다. 원문에 근거해 질문의 정답만 짧게 쓴다(예: "오전 9시까지", "신분증과 수험표").', `[원문]\n${item}\n\n[질문]\n${q}`, arr({ answer: { type: 'string' } }, ['answer']));
+  let exp = tidyNum(j.answer || ''); if (!grounded(exp, item)) exp = '';  // "아닙니다"처럼 원문에 없는 답이면 원문 전체와 비교
+  const en = numbers(exp), itemN = numbers(item);
+  if (en.length && en.every(x => itemN.some(y => y.u === x.u && y.n === x.n))) {  // 정답 숫자가 원문에 있는 숫자일 때만 코드로 판정
+    const sn = numbers(said), norm = (x) => (x.u === '시' ? x.n % 12 || 12 : x.n);
+    const hit = en.every(x => sn.some(y => y.u === x.u && norm(y) === norm(x)));
+    return { label: hit ? 'ok' : 'wrong', diff: hit ? '없음' : `정답 숫자 ${en.map(x => x.n + x.u).join('·')}, 말한 숫자 ${sn.map(x => x.n + x.u).join('·') || '없음'}`, part: exp, by: 'code' };
+  }
+  return { ...(await compare(cfg, exp || item, said)), part: exp || item, by: 'ai' };
 }
 
 // 전체 판정. log(단계, 글)로 진행을 알린다. 결과: 항목마다 {label: ok|wrong|missing, said, diff, code:[코드 확인 메모]}
