@@ -5,7 +5,7 @@ import { grounded, numberMismatch, splitSpoken } from './core.js';
 const arr = (props, req) => ({ type: 'object', properties: props, required: req });
 
 export async function splitClaims(cfg, said) {
-  const j = await chatJSON(cfg, '사람이 기억해서 말한 내용을, 지켜야 할 내용 하나씩 짧은 문장으로 나눈다. 한 문장에는 한 가지 일만 담는다("넣고 흔들고 마셔요"는 세 문장). 말한 내용만 쓰고 고치거나 보태지 않는다. 군말은 뺀다.', said,
+  const j = await chatJSON(cfg, '사람이 기억해서 말한 내용을, 지켜야 할 내용 하나씩 짧은 문장으로 나눈다. 말한 내용만 쓰고 고치거나 보태지 않는다. 군말은 뺀다.', said,
     arr({ claims: { type: 'array', items: { type: 'string' } } }, ['claims']));
   return (j.claims || []).map(s => String(s).trim()).filter(Boolean);
 }
