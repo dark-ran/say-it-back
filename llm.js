@@ -14,12 +14,12 @@ export async function loadWebLLM(model, onProgress) {
   engineModel = model;
 }
 
-// cfg: {mode:'webllm', model} | {mode:'api', base, key, model}
+// cfg: {mode:'webllm', model}. 첫 답이 JSON이 아니면 온도를 조금 올려 한 번 더 묻는다(같은 답 반복 방지) | {mode:'api', base, key, model}
 export async function chatJSON(cfg, system, user, schema, retry = 1) {
   const messages = [{ role: 'system', content: system + '\n답은 JSON 객체 하나로만 한다.' }, { role: 'user', content: user }];
   let text;
   if (cfg.mode === 'webllm') {
-    const r = await engine.chat.completions.create({ messages, temperature: 0, max_tokens: 2500, response_format: { type: 'json_object', schema: JSON.stringify(schema) }, extra_body: { enable_thinking: false } });
+    const r = await engine.chat.completions.create({ messages, temperature: retry > 0 ? 0 : 0.4, max_tokens: 2500, response_format: { type: 'json_object', schema: JSON.stringify(schema) }, extra_body: { enable_thinking: false } });
     text = r.choices[0].message.content;
   } else {
     const res = await fetch(cfg.base.replace(/\/$/, '') + '/chat/completions', {
