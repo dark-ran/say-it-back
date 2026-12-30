@@ -4,6 +4,7 @@ import { splitItems } from './core.js';
 import { judgeAll, compareAnswer, askBack } from './judge.js';
 import { loadASR, transcribe, startRecording } from './asr.js';
 import { EXAMPLES } from './examples.js';
+import { DEMO } from './demo.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -12,7 +13,7 @@ document.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => { 
 const cfg = () => document.querySelector('input[name=mode]:checked').value === 'api'
   ? { mode: 'api', base: $('#apiBase').value, key: $('#apiKey').value, model: $('#apiModel').value } : { mode: 'webllm', model: $('#model').value };
 const prog = (t, p) => { $('#progressText').textContent = t; $('#runProg').textContent = t; if (p != null) $('#progress').value = p; };
-const log = (k, t) => { const li = document.createElement('li'); li.className = k === 'sub' ? 'sub' : k === 'err' ? 'err' : ''; li.textContent = (k === 'ai' ? 'AI · ' : k === 'code' ? '코드 · ' : '') + t; $('#log').append(li); li.scrollIntoView({ block: 'nearest' }); };
+const log = (k, t) => { const li = document.createElement('li'); li.className = k === 'sub' ? 'sub' : k === 'err' ? 'err' : ''; li.textContent = (k === 'ai' ? 'AI · ' : k === 'code' ? '코드 · ' : '') + t; $('#log').append(li); $('#log').scrollTop = $('#log').scrollHeight; };
 
 EXAMPLES.forEach(ex => { const b = document.createElement('button'); b.textContent = '견본: ' + ex.title.replace(/\s*\(.*\)/, ''); b.onclick = () => { $('#notice').value = ex.text; $('#notice').dispatchEvent(new Event('input')); log('code', `견본 불러옴 — 출처 ${ex.source}`); }; $('#exampleBtns').append(b); });
 $('#notice').addEventListener('input', () => { $('#items').value = splitItems($('#notice').value).join('\n'); });
@@ -45,15 +46,16 @@ $('#rec').addEventListener('click', () => { if (!document.body.classList.contain
 
 const NAME = { ok: '맞게 기억', wrong: '다르게 기억', missing: '안 말함' };
 let current = null;
-const mark = (t, p) => (p && p.length < t.length && t.includes(p) ? t.split(p).map(esc).join(`<mark>${esc(p)}</mark>`) : esc(t));  // 어긋난 구절 강조
+// 어긋난 곳 강조: AI가 짚은 구절이 문장 일부면 그 구절, 아니면 코드가 찾은 어긋난 숫자
+const mark = (t, p, num) => { p = p && p.length < t.length * 0.8 && t.includes(p) ? p : num; return p && t.includes(p) ? t.split(p).map(esc).join(`<mark>${esc(p)}</mark>`) : esc(t); };
 function render() {
   const { its, res } = current, cnt = { ok: 0, wrong: 0, missing: 0 }; res.forEach(r => cnt[r.label]++);
-  $('#summary').innerHTML = `<p style="font-size:20px;margin:0 0 12px"><b>${its.length}개 항목 중 ${cnt.ok}개 맞게 기억</b> · <span style="color:var(--red)">다르게 기억 ${cnt.wrong}</span> · 안 말함 ${cnt.missing}</p>`;
+  $('#summary').innerHTML = `<p style="font-size:20px;margin:0 0 12px"><b>${its.length}개 항목 중 ${cnt.ok}개 맞게 기억</b> · <span style="color:var(--red)">다르게 기억 ${cnt.wrong}</span> · 안 말함 ${cnt.missing}</p><p class="muted" style="font-size:14px;margin:0 0 12px;width:100%">"맞게 기억"은 말한 부분이 원문과 맞다는 뜻입니다. 한 항목에서 일부만 말했을 수 있으니 원문도 함께 읽으세요.</p>`;
   const order = ['wrong', 'missing', 'ok'];
   $('#results').innerHTML = its.map((t, i) => ({ t, i, r: res[i] })).sort((a, b) => order.indexOf(a.r.label) - order.indexOf(b.r.label)).map(({ t, i, r }) => `
     <div class="card ${r.label}"><header><span class="verdict">${NAME[r.label]}</span> ${i + 1}번 항목${r.label === 'ok' && r.check ? ' <b class="check">직접 확인하세요</b>' : ''}${r.retried ? ' <small>(다시 말해서 판정)</small>' : ''}</header>
-      <div class="pair"><div><b>안내문 원문</b>${mark(t, r.src)}</div><div>${r.asked ? `<b>AI가 물은 것</b>${esc(r.asked)}` : ''}<b>내가 한 말</b>${r.said ? mark(r.said, r.mine) : '<span class="muted">이 항목 이야기는 없었습니다</span>'}</div></div>
-      ${r.label === 'wrong' && r.diff ? `<div class="diff">AI가 본 다른 점: ${esc(r.diff)}</div>` : ''}
+      <div class="pair"><div><b>안내문 원문</b>${mark(t, r.src, r.numItem)}</div><div>${r.asked ? `<b>AI가 물은 것</b>${esc(r.asked)}` : ''}<b>내가 한 말</b>${r.said ? mark(r.said, r.mine, r.numSaid) : '<span class="muted">이 항목 이야기는 없었습니다</span>'}</div></div>
+      ${r.label === 'wrong' && r.diff ? `<div class="diff">AI가 본 다른 점: ${esc(r.diff)}${r.full && r.full !== r.diff && !r.diff.startsWith('원문은') ? `<details><summary>AI 설명 전체</summary>${esc(r.full)}</details>` : ''}</div>` : ''}
       ${(r.code || []).map(c => `<div class="codeNote">코드 · ${esc(c)}</div>`).join('')}
       ${r.label !== 'ok' ? `<button class="mini" data-retry="${i}">이 항목만 다시 말해 보기</button><div class="retry" id="retry${i}" hidden></div>` : ''}
     </div>`).join('');
@@ -80,6 +82,13 @@ async function retry(i) {
   };
 }
 
+// 모델을 받지 않고 보는 예시: 시연 때 실제로 나온 판정을 그대로 저장해 둔 것
+$('#demo').onclick = () => {
+  current = { its: splitItems(EXAMPLES[0].text), res: structuredClone(DEMO.res) };
+  $('#demoNote').textContent = `저장해 둔 예시입니다(지금 AI를 돌린 것이 아님). 말한 내용: "${DEMO.said}"`;
+  $('#resultBox').hidden = false; render(); $('#resultBox').scrollIntoView({ behavior: 'smooth' });
+};
+
 $('#run').onclick = async () => {
   const its = items(), said = $('#said').value.trim();
   if (!its.length || !said) return alert('안내문 항목과 내가 한 말이 둘 다 있어야 합니다.');
@@ -88,7 +97,7 @@ $('#run').onclick = async () => {
     log('code', `안내문 항목 ${its.length}개, 내가 한 말 ${said.length}자`);
     const c = await ready();
     const res = await judgeAll(c, its, said, log);
-    current = { its, res }; $('#resultBox').hidden = false; render(); log('code', '끝. 결과를 아래에서 확인하세요.');
+    current = { its, res }; $('#demoNote').textContent = ''; $('#resultBox').hidden = false; render(); log('code', '끝. 결과를 아래에서 확인하세요.');
     $('#resultBox').scrollIntoView({ behavior: 'smooth' });
   } catch (e) { log('err', '오류: ' + e.message); }
   $('#run').disabled = false; document.body.classList.remove('busy');

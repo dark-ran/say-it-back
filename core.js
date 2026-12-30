@@ -5,7 +5,8 @@ const UNIT = '시간|시|분|초|일|주|개월|달|년|회|번|포|봉|알|정|
 
 export function splitItems(text) {
   const out = [];
-  for (let line of text.replace(/\r/g, '').split('\n')) {
+  // PDF에서 옮긴 글처럼 줄이 조사·쉼표에서 끊겼으면 다음 줄과 잇는다
+  for (let line of text.replace(/\r/g, '').replace(/(을|를|은|는|에|의|로|및|또는|와|과|하여|하고|,)[ \t]*\n(?=[ \t]*[가-힣(\d])(?![ \t]*\d+[.)])/g, '$1 ').split('\n')) {
     line = line.replace(/^\s*([-•·○●■□▶※*]|\d+[.)]|[①-⑳]|[가-하][.)])\s*/, '').trim();
     if (!line || (line.length <= 14 && /(안내|사항|방법|준비|목록|절차|순서|안내문)$/.test(line))) continue;  // 짧은 제목 줄은 항목이 아님
     for (const s of line.split(/(?<=(?:다|요|오|죠|음|함|것)[.!])\s+/)) {
@@ -23,9 +24,10 @@ function sinoNum(w) {  // 십이 → 12, 삼십 → 30, 오 → 5
   return n + cur;
 }
 
+const spaced = t => t.replace(/(두|세|네|다섯|여섯)번(?!째)/g, '$1 번');  // "네번" → "네 번"("한번"은 부사로도 쓰여 뺌)
 // 숫자+단위 목록. "열두 시"·"십오 분"·"12시"·"1L" 모두 {n, u}로.
 export function numbers(text) {
-  const out = [], t = text.replace(/,(?=\d{3})/g, '');
+  const out = [], t = spaced(text.replace(/,(?=\d{3})/g, ''));
   const re = new RegExp(`(\\d+(?:\\.\\d+)?|열한|열두|스무|다섯|여섯|일곱|여덟|아홉|한|두|세|네|열|[일이삼사오육칠팔구십]+)\\s*(${UNIT})(?![가-힣]{0,0}[a-z])`, 'g');
   let m;
   while ((m = re.exec(t))) {
@@ -42,6 +44,17 @@ export function numbers(text) {
   }
   if (/자정/.test(t) && !out.some(x => x.u === '시' && x.n === 24)) out.push({ n: 24, u: '시' });
   return out;
+}
+
+// 메모 표시용: 24시는 "자정", 13~23시는 "오후 N시"
+export const showNum = (ns, u) => ns.map(n => (u !== '시' ? n + u : n === 24 ? '자정' : n > 12 ? `오후 ${n - 12}시` : n + '시')).join('·');
+
+// 강조할 숫자: 말에만 있는 숫자와, AI 설명에 나온 원문 숫자(하나로 정해질 때만)
+export function wrongNum(item, said, diff) {
+  const re = new RegExp(`\\d+(?:\\.\\d+)?\\s*(?:${UNIT})`, 'g'), parts = t => (t.match(re) || []).map(x => ({ x, v: numbers(x)[0] })).filter(p => p.v);
+  const a = parts(item), b = parts(said), only = (p, q) => p.filter(x => !q.some(y => sameNum(x.v, y.v)));
+  const s = only(b, a), i = only(a, b).filter(x => (diff || '').includes(x.x));
+  return { ...(s.length === 1 && { numSaid: s[0].x }), ...(i.length === 1 && { numItem: i[0].x }) };
 }
 
 // 시각은 양쪽 다 오전·오후를 알 수 있을 때만 구분하고, 한쪽이라도 모르면 12시간으로 비교("저녁 7시"와 "7시"는 같음)
@@ -64,12 +77,10 @@ export function numberMismatch(item, said) {
 // "9 시"·"15 분"처럼 숫자와 단위 사이 띄어쓰기를 붙인다(받아쓰기·AI 출력 표시용)
 export const tidyNum = s => String(s).replace(/(\d)\s+(?=(시간|시|분|초|일|주|개월|번|회|포|개|잔|리터|L|mL|ml))/g, '$1');
 
-// 질문 속 숫자 중 원문에 있는 것(정답일 수 있는 것)을 "몇"으로 가린다: "7시 전에" → "몇 시 전에"
+// 질문 속 숫자 중 원문에 있는 것(정답일 수 있는 것)을 "몇"으로 가린다: "7시 전에" → "몇 시 전에", "네 번에" → "몇 번에"
 export function maskNumbers(q, item) {
-  const keep = new Set(numbers(item).map(x => x.n + x.u));
-  return q.replace(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(${UNIT})`, 'g'), (m, n, u) => {
-    const r = numbers(m)[0]; return r && (keep.has(r.n + r.u) || keep.has((r.n + 12) + r.u)) ? `몇 ${u}` : m;
-  });
+  const has = r => numbers(item).some(x => sameNum(x, r));
+  return spaced(q).replace(new RegExp(`(\\d+(?:\\.\\d+)?\\s*|(?<![가-힣])[가-힣]{1,3}\\s)(${UNIT})`, 'g'), (m, n, u) => { const r = numbers(m)[0]; return r && has(r) ? `몇 ${u}` : m; });
 }
 
 // 다시 묻는 질문으로 쓸 수 있는지: 물음표로 끝나는 한 문장이고, 이유를 묻지 않고(원문에 답이 없음), 원문을 거의 그대로 읊지 않아야 한다

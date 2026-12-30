@@ -1,6 +1,6 @@
 // AI가 맡는 일(정확도를 잰 그대로의 지시문): ① 말을 문장으로 나누기 ② 문장마다 어느 항목 이야기인지 고르기 ③ 항목별로 원문과 비교하고 "다르게"만 재확인 ④ 틀린 항목을 다시 묻는 질문 만들기
 import { chatJSON } from './llm.js';
-import { grounded, numberMismatch, splitSpoken, alignClaims, sameNum, numbers, tidyNum, maskNumbers, usableQuestion } from './core.js';
+import { grounded, numberMismatch, splitSpoken, alignClaims, sameNum, numbers, tidyNum, maskNumbers, usableQuestion, showNum, wrongNum } from './core.js';
 
 const arr = (props, req) => ({ type: 'object', properties: props, required: req });
 
@@ -33,7 +33,8 @@ export async function recheck(cfg, item, said) {
   const s = { type: 'string' };
   const j = await chatJSON(cfg, '안내문 원문 한 항목과 사람이 기억해서 한 말이 있다. 한 말에는 다른 항목 이야기나 군말이 섞여 있을 수 있으니, 원문과 같은 일을 다룬 부분만 본다. 원문에 없는 이야기, 원문 내용을 빠뜨린 것, 쉬운 말로 바꾸거나 줄여 말한 것은 어긋난 것이 아니다. 같은 일을 두고 시각·숫자·순서·대상·조건이 다르거나 해도 됨/하면 안 됨이 반대인 것만 어긋난 것이다. 어긋난 원문 구절을 src에, 그 구절과 어긋나는 한 말의 구절을 said에 짧게 옮겨 쓰고(없으면 빈 문자열) conflict를 정한다.',
     `[원문]\n${item}\n\n[한 말]\n${said}`, arr({ src: s, said: s, conflict: { type: 'boolean' } }, ['src', 'said', 'conflict']));
-  return { conflict: !!j.conflict, src: tidyNum(j.src || '').trim(), mine: tidyNum(j.said || '').trim() };
+  const src = tidyNum(j.src || '').trim(), mine = tidyNum(j.said || '').trim();
+  return { conflict: !!(j.conflict && src && mine), src, mine };  // 구절 쌍을 대지 못하면 어긋난 것으로 치지 않음
 }
 
 // 비교 → "다르게"면 재확인
@@ -42,7 +43,7 @@ export async function judgeItem(cfg, item, said) {
   if (c.label === 'ok') return c;
   const r = await recheck(cfg, item, said);
   if (!r.conflict) return { label: 'ok', diff: '', first: c.diff };
-  return { label: 'wrong', src: r.src, mine: r.mine, diff: r.src && r.mine && r.src.length < item.length * 0.8 ? `원문은 "${r.src}", 내 말은 "${r.mine}"` : c.diff };  // 구절을 짚지 못하고 문장을 통째로 적으면 첫 비교의 설명을 보여 줌
+  return { label: 'wrong', src: r.src, mine: r.mine, diff: r.src.length < item.length * 0.8 ? `원문은 "${r.src}", 내 말은 "${r.mine}"` : c.diff.length <= 70 ? c.diff : '위 두 문장의 내용이 서로 어긋납니다', full: c.diff };  // 문장을 통째로 짚었으면 첫 비교의 짧은 설명을, 길면 한 줄로
 }
 
 // 다시 말하기 ① 질문 만들기: 어긋난 원문 구절이 답이 되는 질문을 AI가 만들고, 원문 숫자가 들어가면 코드가 "몇"으로 가린다. 원문을 그대로 읊은 질문은 쓰지 않는다
@@ -90,7 +91,8 @@ export async function judgeAll(cfg, items, transcript, log = () => {}) {
     const c = await judgeItem(cfg, item, said);
     const code = [];
     const nm = numberMismatch(item, said);
-    if (nm) code.push(`숫자 확인: 원문 ${nm.item.join('·')}${nm.unit} / 말 ${nm.said.join('·')}${nm.unit}`);
+    if (nm) code.push(`숫자 확인: 원문 ${showNum(nm.item, nm.unit)} / 말 ${showNum(nm.said, nm.unit)}`);
+    if (nm && c.label === 'wrong') Object.assign(c, wrongNum(item, tidyNum(said), c.full));
     if (c.first) log('sub', `${i + 1}번 항목: 처음엔 "다르게"였지만 어긋나는 구절이 없어 "맞게"로 바꿈`);
     res.push({ ...c, said: tidyNum(said), code, check: c.label === 'ok' && !!nm });  // 띄어쓰기 정리는 표시용(판정 입력은 그대로)
     log('sub', `${i + 1}번 항목: ${c.label === 'ok' ? '맞게 말함' : '다르게 말함'}${code.length ? ' · ' + code[0] : ''}`);
