@@ -2,7 +2,7 @@
 let engine = null, engineModel = null, loading = null;
 export const MODELS = [
   { id: 'Qwen3.5-4B-q4f32_1-MLC', label: 'Qwen3.5 4B (권장, 처음 한 번 약 2.4GB 내려받음)' },
-  { id: 'Qwen3.5-9B-q4f32_1-MLC', label: 'Qwen3.5 9B (큰 GPU, 약 5.0GB, 정확도 미측정)' },
+  { id: 'Qwen3.5-9B-q4f32_1-MLC', label: 'Qwen3.5 9B (큰 GPU, 약 5.0GB, 이 앱 방식으로는 정확도 미측정)' },
   { id: 'Qwen3.5-2B-q4f32_1-MLC', label: 'Qwen3.5 2B (작은 GPU, 약 1.1GB, 판정 정확도 낮음 53%)' },
 ];
 
@@ -15,7 +15,7 @@ export async function loadWebLLM(model, onProgress) {
 async function load(model, onProgress) {
   if (!navigator.gpu) throw new Error('이 브라우저는 WebGPU를 지원하지 않습니다. 최신 Chrome·Edge를 쓰거나 아래 "API 주소" 방식을 고르세요.');
   const webllm = await import('https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm');
-  engine = await webllm.CreateMLCEngine(model, { initProgressCallback: p => onProgress?.(p.text, p.progress) }, { context_window_size: 8192 });
+  engine = await webllm.CreateMLCEngine(model, { initProgressCallback: p => onProgress?.(p.progress < 1 ? `판정 AI 준비 중 ${Math.round(p.progress * 100)}% (처음 한 번만 내려받습니다)` : '판정 AI 준비 끝', p.progress) }, { context_window_size: 8192 });
   engineModel = model;
 }
 

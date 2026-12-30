@@ -31,26 +31,28 @@ function recorder(btn, state, target) {
   btn.onclick = async () => {
     try {
       if (!stop) { stop = await startRecording(); if (cfg().mode === 'webllm') ready().catch(() => {});  // 말하는 동안 판정 모델을 미리 받음
-        btn.classList.add('on'); btn.textContent = '■ 녹음 끝내기'; state.textContent = '듣고 있습니다…'; return; }
+        btn.classList.add('on'); btn.textContent = '■ 녹음 끝내기'; state.textContent = '듣고 있습니다…' + (cfg().mode === 'webllm' ? ' (그동안 판정 AI를 준비합니다. 처음 한 번만 내려받습니다)' : ''); return; }
       const blob = await stop(); stop = null; btn.classList.remove('on'); btn.textContent = '● 다시 녹음'; btn.disabled = true;
       state.textContent = '받아쓰기 모델 준비 중…'; await loadASR(t => state.textContent = t);
       state.textContent = '받아쓰는 중…'; const text = await transcribe(blob);
-      target.value = (target.value ? target.value + ' ' : '') + text; state.textContent = 'AI(Whisper)가 받아썼습니다. 틀린 글자는 고치세요.';
+      target.value = text; state.textContent = 'AI(Whisper)가 받아썼습니다. 틀린 글자는 고치세요.';
     } catch (e) { state.textContent = '녹음·받아쓰기 실패: ' + e.message + ' (글로 써도 됩니다)'; stop = null; btn.classList.remove('on'); }
     btn.disabled = false;
   };
 }
 recorder($('#rec'), $('#recState'), $('#said'));
+$('#rec').addEventListener('click', () => { if (!document.body.classList.contains('hidden-paper')) $('#hide').click(); });  // 녹음을 시작하면 안내문을 저절로 가림
 
 const NAME = { ok: '맞게 기억', wrong: '다르게 기억', missing: '안 말함' };
 let current = null;
+const mark = (t, p) => (p && p.length < t.length && t.includes(p) ? t.split(p).map(esc).join(`<mark>${esc(p)}</mark>`) : esc(t));  // 어긋난 구절 강조
 function render() {
   const { its, res } = current, cnt = { ok: 0, wrong: 0, missing: 0 }; res.forEach(r => cnt[r.label]++);
   $('#summary').innerHTML = `<p style="font-size:20px;margin:0 0 12px"><b>${its.length}개 항목 중 ${cnt.ok}개 맞게 기억</b> · <span style="color:var(--red)">다르게 기억 ${cnt.wrong}</span> · 안 말함 ${cnt.missing}</p>`;
   const order = ['wrong', 'missing', 'ok'];
   $('#results').innerHTML = its.map((t, i) => ({ t, i, r: res[i] })).sort((a, b) => order.indexOf(a.r.label) - order.indexOf(b.r.label)).map(({ t, i, r }) => `
-    <div class="card ${r.label}"><header><span class="verdict">${NAME[r.label]}</span> ${i + 1}번 항목${r.retried ? ' <small>(다시 말해서 판정)</small>' : ''}</header>
-      <div class="pair"><div><b>안내문 원문</b>${esc(t)}</div><div><b>내가 한 말</b>${r.said ? esc(r.said) : '<span class="muted">이 항목 이야기는 없었습니다</span>'}</div></div>
+    <div class="card ${r.label}"><header><span class="verdict">${NAME[r.label]}</span> ${i + 1}번 항목${r.label === 'ok' && r.check ? ' <b class="check">직접 확인하세요</b>' : ''}${r.retried ? ' <small>(다시 말해서 판정)</small>' : ''}</header>
+      <div class="pair"><div><b>안내문 원문</b>${mark(t, r.src)}</div><div>${r.asked ? `<b>AI가 물은 것</b>${esc(r.asked)}` : ''}<b>내가 한 말</b>${r.said ? mark(r.said, r.mine) : '<span class="muted">이 항목 이야기는 없었습니다</span>'}</div></div>
       ${r.label === 'wrong' && r.diff ? `<div class="diff">AI가 본 다른 점: ${esc(r.diff)}</div>` : ''}
       ${(r.code || []).map(c => `<div class="codeNote">코드 · ${esc(c)}</div>`).join('')}
       ${r.label !== 'ok' ? `<button class="mini" data-retry="${i}">이 항목만 다시 말해 보기</button><div class="retry" id="retry${i}" hidden></div>` : ''}
@@ -63,7 +65,7 @@ async function retry(i) {
   const box = $('#retry' + i); box.hidden = false; box.innerHTML = '<p>AI가 질문을 만드는 중…</p>';
   box.closest('.card').classList.add('asking');  // 답하는 동안 이 카드의 원문·다른 점을 가림
   let c, q;
-  try { c = await ready(); q = await askBack(c, current.its[i], current.res[i].diff); }
+  try { c = await ready(); q = await askBack(c, current.its[i], current.res[i].src); }
   catch (e) { box.innerHTML = `<p class="err">질문을 만들지 못했습니다: ${esc(e.message)}</p>`; box.closest('.card').classList.remove('asking'); return; }
   box.innerHTML = `<p>${esc(q)}</p><div class="row"><button id="rr${i}">● 녹음 시작</button><span class="muted" id="rs${i}"></span></div><textarea id="ra${i}" placeholder="말하거나 글로 답하세요"></textarea><div class="row"><button id="rj${i}">답 확인</button></div>`;
   recorder($('#rr' + i), $('#rs' + i), $('#ra' + i));
@@ -74,7 +76,7 @@ async function retry(i) {
     try { r = await compareAnswer(c, current.its[i], q, said); }
     catch (e) { log('err', '오류: ' + e.message); $('#rj' + i).disabled = false; return; }
     const how = { code: '코드가 숫자를', ai: 'AI가 뜻을', both: '코드가 숫자를, AI가 뜻을' }[r.by];
-    current.res[i] = { ...r, said: `(질문: ${q}) ${said}`, code: [`다시 말하기: AI가 원문에서 뽑은 정답 "${r.part}"과 ${how} 비교했습니다`], retried: true }; log('sub', `${i + 1}번 항목: ${NAME[r.label]}`); render();
+    current.res[i] = { ...r, asked: q, said, code: [`다시 말하기: AI가 원문에서 뽑은 정답 "${r.part}"과 ${how} 비교했습니다`], retried: true }; log('sub', `${i + 1}번 항목: ${NAME[r.label]}`); render();
   };
 }
 

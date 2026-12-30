@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { splitItems, numbers, numberMismatch, grounded, splitSpoken, maskNumbers } from '../core.js';
+import { splitItems, numbers, numberMismatch, grounded, splitSpoken, maskNumbers, alignClaims, usableQuestion } from '../core.js';
 const items = splitItems('검사 안내\n1. 전날 저녁은 7시 전에 흰죽을 드십시오. 자정 이후 금식합니다.\n- 신분증을 지참하세요.\n※ 생리 중이면 검사가 불가능합니다.');
 assert.deepEqual(items, ['전날 저녁은 7시 전에 흰죽을 드십시오.', '자정 이후 금식합니다.', '신분증을 지참하세요.', '생리 중이면 검사가 불가능합니다.']);
 assert.deepEqual(numbers('저녁 7시 전에'), [{ n: 19, u: '시' }]);
@@ -20,4 +20,16 @@ assert.deepEqual(splitItems('오전 5시 이후에는 절대 금식하십시오.
 assert.equal(maskNumbers('저녁식사는 7시 전에 드시고 자정 12시 이후 금식인가요?', '저녁식사는 반찬없이 7시 전에 흰죽을 드시고 자정 12시 이후 금식'), '저녁식사는 몇 시 전에 드시고 자정 몇 시 이후 금식인가요?');
 assert.equal(maskNumbers('물은 2L 드세요?', '저녁 7시'), '물은 2L 드세요?');
 assert.deepEqual(numbers('물은 500밀리만'), [{ n: 500, u: 'mL' }]);
+{ // AI가 말을 뒤집어 옮겨도 카드에는 받아쓰기 그대로 나와야 한다
+  const said = '저녁은 일곱 시 되기 전에 죽 먹고 시험장은 수험표에 뭐라 적혔든 가까운 데 가서 보면 되고 서류는 나중에 내요';
+  const seg = alignClaims(['저녁은 17시 전에 죽을 먹는다', '시험장은 수험표에 적힌 장소로 가면 된다', '서류는 나중에 낸다'], said);
+  assert.equal(seg.join(' '), said); assert.equal(seg[1], '시험장은 수험표에 뭐라 적혔든 가까운 데 가서 보면 되고');
+}
+assert.ok(numberMismatch('오전 5시 이후 금식', '오후 다섯 시부터 굶어요'));  // 양쪽 다 오전·오후를 말하면 구분
+assert.equal(numberMismatch('오전 5시 이후 금식', '새벽 다섯 시부터 굶어요'), null);
+assert.equal(numberMismatch('오후 7시까지', '일곱 시까지'), null);
+const wine = '조제한 약 1L를 1시간 동안 15분 간격으로 네번에 나누어 모두 복용합니다.';
+assert.ok(!usableQuestion('조제한 약 1L를 1시간 동안 몇 분 간격으로 네 번에 나누어 모두 복용합니까?', wine));  // 원문을 그대로 읊은 질문
+assert.ok(!usableQuestion('조제한 약은 나누어 마십니다.', wine)); assert.ok(usableQuestion('조제한 약은 몇 분 간격으로 마셔야 하나요?', wine));
+assert.ok(!usableQuestion('대변을 채취해야 하는 이유는 무엇인가요?', wine));
 console.log('core 시험 통과');

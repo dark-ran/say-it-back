@@ -37,19 +37,26 @@ export function numbers(text) {
     let u = m[2].replace(/^(리터)$/, 'L').replace(/^ml$/i, 'mL').replace(/^cc$/, 'mL').replace(/^밀리(리터)?$/, 'mL').replace(/^살$/, '세').replace(/^번$/, '회').replace(/^달$/, '개월');
     if (u === '시' && /오후|저녁|밤/.test(t.slice(Math.max(0, m.index - 6), m.index)) && n < 12) n += 12;
     if (u === '시' && /자정/.test(t.slice(Math.max(0, m.index - 6), m.index))) n = 24;
-    out.push({ n, u });
+    const am = u === '시' && /오전|새벽|아침/.test(t.slice(Math.max(0, m.index - 6), m.index));
+    out.push(am ? { n, u, am } : { n, u });
   }
   if (/자정/.test(t) && !out.some(x => x.u === '시' && x.n === 24)) out.push({ n: 24, u: '시' });
   return out;
+}
+
+// 시각은 양쪽 다 오전·오후를 알 수 있을 때만 구분하고, 한쪽이라도 모르면 12시간으로 비교("저녁 7시"와 "7시"는 같음)
+export function sameNum(a, b) {
+  if (a.u !== b.u) return false;
+  const known = x => x.am || x.n > 12;
+  return a.u !== '시' || (known(a) && known(b)) ? a.n === b.n : a.n % 12 === b.n % 12;
 }
 
 // 원문과 말에서 같은 단위 숫자가 둘 다 있는데 하나도 안 겹치면 어긋남. 반환: null(판단 안 함) 또는 {item:[..], said:[..]}
 export function numberMismatch(item, said) {
   const a = numbers(item), b = numbers(said);
   for (const u of new Set(a.map(x => x.u))) {
-    const an = a.filter(x => x.u === u).map(x => x.n), bn = b.filter(x => x.u === u).map(x => x.n);
-    const norm = n => (u === '시' ? n % 12 || 12 : n);  // 시각은 오전·오후를 빼고도 비교
-    if (bn.some(n => !an.map(norm).includes(norm(n)))) return { unit: u, item: an, said: bn };
+    const an = a.filter(x => x.u === u), bn = b.filter(x => x.u === u);
+    if (bn.some(x => !an.some(y => sameNum(x, y)))) return { unit: u, item: an.map(x => x.n), said: bn.map(x => x.n) };
   }
   return null;
 }
@@ -65,6 +72,13 @@ export function maskNumbers(q, item) {
   });
 }
 
+// 다시 묻는 질문으로 쓸 수 있는지: 물음표로 끝나는 한 문장이고, 이유를 묻지 않고(원문에 답이 없음), 원문을 거의 그대로 읊지 않아야 한다
+export function usableQuestion(q, item) {
+  if (!/\?$/.test(q) || q.length > 80 || /[.?!]\s|이유|왜 /.test(q)) return false;
+  const a = bigrams(item), b = bigrams(q); let hit = 0; for (const g of a) if (b.has(g)) hit++;
+  return hit / Math.max(1, a.size) < 0.6;
+}
+
 // AI가 실패했을 때 쓰는 말 나누기: 마침표·물음표·쉼표·"~고," 경계에서 자름
 export const splitSpoken = t => t.split(/(?<=[.?!])\s+|,\s*/).map(s => s.trim()).filter(s => s.length >= 4);
 
@@ -75,6 +89,20 @@ export function grounded(quote, transcript) {
   if (!q.size) return false;
   let hit = 0; for (const g of q) if (t.has(g)) hit++;
   return hit / q.size >= 0.5;
+}
+
+// AI가 나눈 문장은 사용자의 말을 바꿔 쓰거나 뒤집을 수 있다. AI 문장은 "어디서 끊을지"로만 쓰고, 받아쓰기를 같은 순서의 구간으로 잘라 그대로 돌려준다.
+export function alignClaims(claims, transcript) {
+  const w = transcript.trim().split(/\s+/), n = w.length, k = Math.min(claims.length, n), cg = claims.map(bigrams);
+  const sim = (a, b, c) => { const g = bigrams(w.slice(a, b).join(' ')); let h = 0; for (const x of g) if (cg[c].has(x)) h++; return 2 * h / Math.max(1, g.size + cg[c].size); };
+  const end = w.map(x => (/[,.?!]$/.test(x) ? 0.25 : /(고|요|데|며|돼|다|니까)$/.test(x) ? 0.15 : 0));  // 말이 끊기는 자리에서 자르기를 우선
+  const best = Array.from({ length: k + 1 }, () => Array(n + 1).fill(-1)), from = best.map(r => r.slice()); best[0][0] = 0;
+  for (let c = 1; c <= k; c++) for (let b = c; b <= n - (k - c); b++) for (let a = c - 1; a < b; a++) {
+    if (best[c - 1][a] < 0) continue;
+    const v = best[c - 1][a] + sim(a, b, c - 1) + end[b - 1]; if (v > best[c][b]) { best[c][b] = v; from[c][b] = a; }
+  }
+  const out = []; for (let c = k, b = n; c > 0; c--) { const a = from[c][b]; out.unshift(w.slice(a, b).join(' ')); b = a; }
+  return out;
 }
 
 // 코드만 기준선: 글자쌍 겹침 비율로 ok/wrong/missing (AI와 비교용)
