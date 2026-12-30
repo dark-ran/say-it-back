@@ -60,14 +60,14 @@ function render() {
 // 틀리거나 빠진 항목: AI가 확인 질문을 만들고, 답을 듣고 그 항목만 다시 판정
 async function retry(i) {
   const box = $('#retry' + i); box.hidden = false; box.innerHTML = '<p>AI가 질문을 만드는 중…</p>';
-  const c = await ready(); const q = await askBack(c, current.its[i]);
+  const c = await ready(); const q = await askBack(c, current.its[i], current.res[i].diff);
   box.innerHTML = `<p>${esc(q)}</p><div class="row"><button id="rr${i}">● 녹음 시작</button><span class="muted" id="rs${i}"></span></div><textarea id="ra${i}" placeholder="말하거나 글로 답하세요"></textarea><div class="row"><button id="rj${i}">답 확인</button></div>`;
   recorder($('#rr' + i), $('#rs' + i), $('#ra' + i));
   $('#rj' + i).onclick = async () => {
     const said = $('#ra' + i).value.trim(); if (!said) return;
     $('#rj' + i).disabled = true; log('ai', `${i + 1}번 항목 다시 판정`);
     const r = await compareAnswer(c, current.its[i], q, said);
-    current.res[i] = { ...r, said: `(질문: ${q}) ${said}`, code: [], retried: true }; log('sub', `${i + 1}번 항목: ${NAME[r.label]}`); render();
+    current.res[i] = { ...r, said: `(질문: ${q}) ${said}`, code: [`다시 말하기는 원문 중 "${r.part}" 부분과 비교했습니다`], retried: true }; log('sub', `${i + 1}번 항목: ${NAME[r.label]}`); render();
   };
 }
 

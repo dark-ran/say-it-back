@@ -1,6 +1,6 @@
 // AI가 맡는 일(정확도를 잰 그대로의 지시문): ① 말을 문장으로 나누기 ② 문장마다 어느 항목 이야기인지 고르기 ③ 항목별로 원문과 비교 ④ 틀린 항목을 다시 묻는 질문 만들기
 import { chatJSON } from './llm.js';
-import { grounded, numberMismatch, splitSpoken } from './core.js';
+import { grounded, numberMismatch, splitSpoken, numbers, tidyNum } from './core.js';
 
 const arr = (props, req) => ({ type: 'object', properties: props, required: req });
 
@@ -25,20 +25,27 @@ export async function mapClaims(cfg, items, claims) {
 export async function compare(cfg, item, said) {
   const j = await chatJSON(cfg, '안내문 원문과 사람이 기억한 말을 비교한다. 시각·날짜·숫자·횟수·조건·대상·해도 됨/하면 안 됨 중 하나라도 원문과 어긋나면 wrong. 원문 내용 중 일부만 말했어도 말한 부분이 맞으면 ok. 원문과 관계없는 이야기가 섞여 있으면 무시한다. 먼저 diff에 다른 점을 적고(없으면 "없음") label을 정한다.',
     `[원문]\n${item}\n\n[기억한 말]\n${said}`, arr({ diff: { type: 'string' }, label: { type: 'string', enum: ['ok', 'wrong'] } }, ['diff', 'label']));
-  return { label: j.label === 'ok' ? 'ok' : 'wrong', diff: j.diff || '' };
+  return { label: j.label === 'ok' ? 'ok' : 'wrong', diff: tidyNum(j.diff || '') };
 }
 
-// 다시 말하기: 질문이 묻는 부분만 비교(항목 전체와 비교하면 묻지 않은 부분을 "빠졌다"고 봄)
+// 다시 말하기 ① 질문 만들기: 다르게 기억한 점만 묻고, 정답(원문 숫자)을 질문에 넣지 않는다. 넣으면 코드가 막고 다시 묻는다
+export async function askBack(cfg, item, diff) {
+  const sys = '안내문 항목과, 사람이 그 항목을 기억할 때 틀리거나 빠뜨린 점이 있다. 그 점을 제대로 기억하는지 확인하는 짧은 질문 한 문장을 만든다. 정답이 되는 숫자·시각·조건은 질문에 절대 넣지 않는다. 존댓말로.';
+  const user = `[항목]\n${item}\n\n[틀리거나 빠뜨린 점]\n${diff || '이 항목을 말하지 않음'}`;
+  const nums = new Set(numbers(item).map(x => x.n + x.u));
+  for (let k = 0; k < 2; k++) {
+    const j = await chatJSON(cfg, sys, user, arr({ q: { type: 'string' } }, ['q']));
+    const q = tidyNum(j.q || '');
+    if (q && !numbers(q).some(x => nums.has(x.n + x.u))) return q;
+  }
+  return '이 항목은 어떻게 하라고 했는지 다시 말해 주세요.';
+}
+
+// 다시 말하기 ② 판정: AI가 원문에서 질문의 정답 부분만 옮긴 뒤(원문에 있는지 코드가 확인), 정확도를 잰 비교(compare)로 답과 비교
 export async function compareAnswer(cfg, item, q, said) {
-  const j = await chatJSON(cfg, '안내문 원문, 그 원문을 확인하려고 한 질문, 사람의 답이 있다. 질문이 묻는 부분만 원문과 비교한다. 그 부분의 시각·날짜·숫자·횟수·조건·대상·해도 됨/하면 안 됨이 원문과 어긋나면 wrong, 맞으면 ok. 질문이 묻지 않은 부분은 보지 않는다. 먼저 diff에 다른 점을 적고(없으면 "없음") label을 정한다.',
-    `[원문]\n${item}\n\n[질문]\n${q}\n\n[답]\n${said}`, arr({ diff: { type: 'string' }, label: { type: 'string', enum: ['ok', 'wrong'] } }, ['diff', 'label']));
-  return { label: j.label === 'ok' ? 'ok' : 'wrong', diff: j.diff || '' };
-}
-
-export async function askBack(cfg, item) {
-  const j = await chatJSON(cfg, '안내문 항목 하나를 보고, 그 내용을 제대로 기억하는지 확인하는 짧은 질문 한 문장을 만든다. 답을 질문 안에 넣지 않는다. 존댓말로.',
-    `[항목]\n${item}`, arr({ q: { type: 'string' } }, ['q']));
-  return j.q || '이 항목은 어떻게 하라고 했죠?';
+  const j = await chatJSON(cfg, '안내문 원문과 질문이 있다. 질문에 대한 답이 되는 부분을 원문에서 그대로 짧게 옮긴다.', `[원문]\n${item}\n\n[질문]\n${q}`, arr({ part: { type: 'string' } }, ['part']));
+  const part = j.part && grounded(j.part, item) ? j.part : item;
+  return { ...(await compare(cfg, part, said)), part };
 }
 
 // 전체 판정. log(단계, 글)로 진행을 알린다. 결과: 항목마다 {label: ok|wrong|missing, said, diff, code:[코드 확인 메모]}
@@ -60,7 +67,7 @@ export async function judgeAll(cfg, items, transcript, log = () => {}) {
     const code = m[i].filter(c => loose.includes(c)).map(c => `AI가 옮긴 "${c}"는 받아쓰기와 글자가 많이 다릅니다. 내가 한 말이 맞는지 보세요`);
     const nm = numberMismatch(item, said);
     if (nm) code.push(`숫자 확인: 원문 ${nm.item.join('·')}${nm.unit} / 말 ${nm.said.join('·')}${nm.unit}`);
-    res.push({ ...c, said, code });
+    res.push({ ...c, said: tidyNum(said), code });  // 띄어쓰기 정리는 표시용(판정 입력은 그대로)
     log('sub', `${i + 1}번 항목: ${c.label === 'ok' ? '맞게 말함' : '다르게 말함'}${code.length ? ' · ' + code[0] : ''}`);
   }
   return res;

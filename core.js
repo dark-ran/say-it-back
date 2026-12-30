@@ -54,6 +54,9 @@ export function numberMismatch(item, said) {
   return null;
 }
 
+// "9 시"·"15 분"처럼 숫자와 단위 사이 띄어쓰기를 붙인다(받아쓰기·AI 출력 표시용)
+export const tidyNum = s => String(s).replace(/(\d)\s+(?=(시간|시|분|초|일|주|개월|번|회|포|개|잔|리터|L|mL|ml))/g, '$1');
+
 // AI가 실패했을 때 쓰는 말 나누기: 마침표·물음표·쉼표·"~고," 경계에서 자름
 export const splitSpoken = t => t.split(/(?<=[.?!])\s+|,\s*/).map(s => s.trim()).filter(s => s.length >= 4);
 
