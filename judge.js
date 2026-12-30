@@ -42,7 +42,7 @@ export async function judgeItem(cfg, item, said) {
   if (c.label === 'ok') return c;
   const r = await recheck(cfg, item, said);
   if (!r.conflict) return { label: 'ok', diff: '', first: c.diff };
-  return { label: 'wrong', src: r.src, mine: r.mine, diff: r.src && r.mine ? `원문은 "${r.src}", 내 말은 "${r.mine}"` : c.diff };
+  return { label: 'wrong', src: r.src, mine: r.mine, diff: r.src && r.mine && r.src.length < item.length * 0.8 ? `원문은 "${r.src}", 내 말은 "${r.mine}"` : c.diff };  // 구절을 짚지 못하고 문장을 통째로 적으면 첫 비교의 설명을 보여 줌
 }
 
 // 다시 말하기 ① 질문 만들기: 어긋난 원문 구절이 답이 되는 질문을 AI가 만들고, 원문 숫자가 들어가면 코드가 "몇"으로 가린다. 원문을 그대로 읊은 질문은 쓰지 않는다
