@@ -15,4 +15,5 @@ assert.ok(numberMismatch('15분 간격으로 4번 나누어', '30분마다 마�
 assert.ok(grounded('흰죽 아홉 시 전에', '전날 저녁은 흰죽 먹는데 아홉 시 전에만 먹으면 되고'));
 assert.ok(!grounded('혈압약은 먹어도 된다', '전날 저녁은 흰죽 먹는데'));
 assert.deepEqual(splitSpoken('음, 그러니까 전날은 죽 먹고, 밤에는 굶어요. 약은 네 번.'), ['그러니까 전날은 죽 먹고', '밤에는 굶어요.', '약은 네 번.']);
+assert.deepEqual(splitItems('오전 5시 이후에는 절대 금식하십시오. (물, 약 포함) (단, 혈압 약만 제외)'), ['오전 5시 이후에는 절대 금식하십시오. (물, 약 포함) (단, 혈압 약만 제외)']);
 console.log('core 시험 통과');

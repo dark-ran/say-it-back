@@ -10,7 +10,8 @@ export function splitItems(text) {
     if (!line || (line.length <= 14 && /(안내|사항|방법|준비|목록|절차|순서|안내문)$/.test(line))) continue;  // 짧은 제목 줄은 항목이 아님
     for (const s of line.split(/(?<=(?:다|요|오|죠|음|함|것)[.!])\s+/)) {
       const t = s.trim();
-      if (t.length >= 5 && /[가-힣]/.test(t)) out.push(t);
+      if (/^[(（]/.test(t) && out.length) out[out.length - 1] += ' ' + t;  // "(물, 약 포함)" 같은 괄호 덧붙임은 앞 항목에 붙인다
+      else if (t.length >= 5 && /[가-힣]/.test(t)) out.push(t);
     }
   }
   return out;
