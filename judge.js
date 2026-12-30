@@ -1,0 +1,60 @@
+// AI가 맡는 일(정확도를 잰 그대로의 지시문): ① 말을 문장으로 나누기 ② 문장마다 어느 항목 이야기인지 고르기 ③ 항목별로 원문과 비교 ④ 틀린 항목을 다시 묻는 질문 만들기
+import { chatJSON } from './llm.js';
+import { grounded, numberMismatch, splitSpoken } from './core.js';
+
+const arr = (props, req) => ({ type: 'object', properties: props, required: req });
+
+export async function splitClaims(cfg, said) {
+  const j = await chatJSON(cfg, '사람이 기억해서 말한 내용을, 지켜야 할 내용 하나씩 짧은 문장으로 나눈다. 말한 내용만 쓰고 고치거나 보태지 않는다. 군말은 뺀다.', said,
+    arr({ claims: { type: 'array', items: { type: 'string' } } }, ['claims']));
+  return (j.claims || []).map(s => String(s).trim()).filter(Boolean);
+}
+
+export async function mapClaims(cfg, items, claims) {
+  const il = items.map((t, i) => `${i + 1}. ${t}`).join('\n'), cl = claims.map((c, i) => `${String.fromCharCode(65 + i)}. ${c}`).join('\n');
+  const j = await chatJSON(cfg, '안내문 항목 목록과, 사람이 기억해서 말한 문장 목록이 있다. 말한 문장마다 그 문장이 어느 항목에 대한 이야기인지 항목 번호 하나를 고른다. 뜻이 맞는지는 따지지 말고 무엇에 대한 이야기인지만 본다. 어느 항목과도 관계없으면 0.',
+    `[항목]\n${il}\n\n[말한 문장]\n${cl}`, arr({ map: { type: 'array', items: arr({ s: { type: 'string' }, item: { type: 'integer' } }, ['s', 'item']) } }, ['map']));
+  const m = {};
+  for (const x of j.map || []) {
+    const ci = String(x.s).trim().toUpperCase().charCodeAt(0) - 65;
+    if (ci >= 0 && ci < claims.length && x.item >= 1 && x.item <= items.length) (m[x.item - 1] ??= []).push(claims[ci]);
+  }
+  return m;
+}
+
+export async function compare(cfg, item, said) {
+  const j = await chatJSON(cfg, '안내문 원문과 사람이 기억한 말을 비교한다. 시각·날짜·숫자·횟수·조건·대상·해도 됨/하면 안 됨 중 하나라도 원문과 어긋나면 wrong. 원문 내용 중 일부만 말했어도 말한 부분이 맞으면 ok. 원문과 관계없는 이야기가 섞여 있으면 무시한다. 먼저 diff에 다른 점을 적고(없으면 "없음") label을 정한다.',
+    `[원문]\n${item}\n\n[기억한 말]\n${said}`, arr({ diff: { type: 'string' }, label: { type: 'string', enum: ['ok', 'wrong'] } }, ['diff', 'label']));
+  return { label: j.label === 'ok' ? 'ok' : 'wrong', diff: j.diff || '' };
+}
+
+export async function askBack(cfg, item) {
+  const j = await chatJSON(cfg, '안내문 항목 하나를 보고, 그 내용을 제대로 기억하는지 확인하는 짧은 질문 한 문장을 만든다. 답을 질문 안에 넣지 않는다. 존댓말로.',
+    `[항목]\n${item}`, arr({ q: { type: 'string' } }, ['q']));
+  return j.q || '이 항목은 어떻게 하라고 했죠?';
+}
+
+// 전체 판정. log(단계, 글)로 진행을 알린다. 결과: 항목마다 {label: ok|wrong|missing, said, diff, code:[코드 확인 메모]}
+export async function judgeAll(cfg, items, transcript, log = () => {}) {
+  log('ai', '말을 지켜야 할 내용 한 문장씩으로 나눕니다');
+  let claims;
+  try { claims = await splitClaims(cfg, transcript); } catch (e) { claims = []; }
+  if (!claims.length) { claims = splitSpoken(transcript); log('code', 'AI가 문장을 나누지 못해 코드가 쉼표·마침표로 나눴습니다'); }
+  // AI가 나눈 문장이 받아쓰기에 실제로 있는 말인지 코드가 확인(버리지는 않고 카드에 표시: 버리면 바꿔 말한 문장까지 빠져 정확도가 떨어짐)
+  const loose = claims.filter(c => !grounded(c, transcript));
+  log('code', `문장 ${claims.length}개${loose.length ? `, 받아쓰기와 글자가 많이 다른 문장 ${loose.length}개(카드에 표시)` : ''}`);
+  log('ai', '문장마다 안내문의 어느 항목 이야기인지 고릅니다');
+  const m = await mapClaims(cfg, items, claims);
+  const res = [];
+  for (const [i, item] of items.entries()) {
+    if (!m[i]) { res.push({ label: 'missing', said: '', diff: '', code: [] }); continue; }
+    const said = m[i].join(' / ');
+    const c = await compare(cfg, item, said);
+    const code = m[i].filter(c => loose.includes(c)).map(c => `AI가 옮긴 "${c}"는 받아쓰기와 글자가 많이 다릅니다. 내가 한 말이 맞는지 보세요`);
+    const nm = numberMismatch(item, said);
+    if (nm) code.push(`숫자 확인: 원문 ${nm.item.join('·')}${nm.unit} / 말 ${nm.said.join('·')}${nm.unit}`);
+    res.push({ ...c, said, code });
+    log('sub', `${i + 1}번 항목: ${c.label === 'ok' ? '맞게 말함' : '다르게 말함'}${code.length ? ' · ' + code[0] : ''}`);
+  }
+  return res;
+}

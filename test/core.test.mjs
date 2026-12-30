@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { splitItems, numbers, numberMismatch, grounded, splitSpoken } from '../core.js';
+const items = splitItems('검사 안내\n1. 전날 저녁은 7시 전에 흰죽을 드십시오. 자정 이후 금식합니다.\n- 신분증을 지참하세요.\n※ 생리 중이면 검사가 불가능합니다.');
+assert.deepEqual(items, ['전날 저녁은 7시 전에 흰죽을 드십시오.', '자정 이후 금식합니다.', '신분증을 지참하세요.', '생리 중이면 검사가 불가능합니다.']);
+assert.deepEqual(numbers('저녁 7시 전에'), [{ n: 19, u: '시' }]);
+assert.deepEqual(numbers('열두 시 넘으면'), [{ n: 12, u: '시' }]);
+assert.deepEqual(numbers('십오 분마다 네 번'), [{ n: 15, u: '분' }, { n: 4, u: '회' }]);
+assert.deepEqual(numbers('생수 1리터를'), [{ n: 1, u: 'L' }]);
+assert.deepEqual(numbers('병원에 오시면'), []);
+assert.ok(numberMismatch('저녁식사는 7시 전에 흰죽을 드세요', '흰죽은 아홉 시 전에만 먹으면 돼'));
+assert.equal(numberMismatch('저녁식사는 7시 전에 흰죽을 드세요', '저녁 일곱 시 전에 죽 먹고'), null);
+assert.equal(numberMismatch('자정 12시 이후 금식', '밤 열두 시 넘으면 굶어'), null);
+assert.equal(numberMismatch('15분 간격으로 네 번', '약은 다 먹어야 돼'), null);
+assert.ok(numberMismatch('15분 간격으로 4번 나누어', '30분마다 마셔'));
+assert.ok(grounded('흰죽 아홉 시 전에', '전날 저녁은 흰죽 먹는데 아홉 시 전에만 먹으면 되고'));
+assert.ok(!grounded('혈압약은 먹어도 된다', '전날 저녁은 흰죽 먹는데'));
+assert.deepEqual(splitSpoken('음, 그러니까 전날은 죽 먹고, 밤에는 굶어요. 약은 네 번.'), ['그러니까 전날은 죽 먹고', '밤에는 굶어요.', '약은 네 번.']);
+console.log('core 시험 통과');
