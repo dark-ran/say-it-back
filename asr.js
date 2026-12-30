@@ -11,7 +11,7 @@ export async function transcribe(blob) {
   const ac = new AudioContext({ sampleRate: 16000 });
   const audio = await ac.decodeAudioData(await blob.arrayBuffer()); ac.close();
   const r = await asr(audio.getChannelData(0), { language: 'korean', task: 'transcribe', chunk_length_s: 30, stride_length_s: 5 });
-  return r.text.trim();
+  return r.text.trim().replace(/(\d)\s+(?=(시간|시|분|초|일|주|개월|번|회|포|개|잔|리터|L))/g, '$1');  // Whisper가 "9 시"처럼 띄우는 것 정리
 }
 // 녹음 시작 → stop()을 부르면 Blob을 돌려준다
 export async function startRecording() {

@@ -1,7 +1,7 @@
 // 되말해 보기: 화면과 흐름. AI 판정은 judge.js, 코드 확인은 core.js, 받아쓰기는 asr.js.
 import { MODELS, loadWebLLM } from './llm.js';
 import { splitItems } from './core.js';
-import { judgeAll, compare, askBack } from './judge.js';
+import { judgeAll, compareAnswer, askBack } from './judge.js';
 import { loadASR, transcribe, startRecording } from './asr.js';
 import { EXAMPLES } from './examples.js';
 
@@ -66,8 +66,8 @@ async function retry(i) {
   $('#rj' + i).onclick = async () => {
     const said = $('#ra' + i).value.trim(); if (!said) return;
     $('#rj' + i).disabled = true; log('ai', `${i + 1}번 항목 다시 판정`);
-    const r = await compare(c, current.its[i], said);
-    current.res[i] = { ...r, said, code: [], retried: true }; log('sub', `${i + 1}번 항목: ${NAME[r.label]}`); render();
+    const r = await compareAnswer(c, current.its[i], q, said);
+    current.res[i] = { ...r, said: `(질문: ${q}) ${said}`, code: [], retried: true }; log('sub', `${i + 1}번 항목: ${NAME[r.label]}`); render();
   };
 }
 

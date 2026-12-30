@@ -5,7 +5,7 @@ import { grounded, numberMismatch, splitSpoken } from './core.js';
 const arr = (props, req) => ({ type: 'object', properties: props, required: req });
 
 export async function splitClaims(cfg, said) {
-  const j = await chatJSON(cfg, '사람이 기억해서 말한 내용을, 지켜야 할 내용 하나씩 짧은 문장으로 나눈다. 말한 내용만 쓰고 고치거나 보태지 않는다. 군말은 뺀다.', said,
+  const j = await chatJSON(cfg, '사람이 기억해서 말한 내용을, 지켜야 할 내용 하나씩 짧은 문장으로 나눈다. 한 문장에는 한 가지 일만 담는다("넣고 흔들고 마셔요"는 세 문장). 말한 내용만 쓰고 고치거나 보태지 않는다. 군말은 뺀다.', said,
     arr({ claims: { type: 'array', items: { type: 'string' } } }, ['claims']));
   return (j.claims || []).map(s => String(s).trim()).filter(Boolean);
 }
@@ -25,6 +25,13 @@ export async function mapClaims(cfg, items, claims) {
 export async function compare(cfg, item, said) {
   const j = await chatJSON(cfg, '안내문 원문과 사람이 기억한 말을 비교한다. 시각·날짜·숫자·횟수·조건·대상·해도 됨/하면 안 됨 중 하나라도 원문과 어긋나면 wrong. 원문 내용 중 일부만 말했어도 말한 부분이 맞으면 ok. 원문과 관계없는 이야기가 섞여 있으면 무시한다. 먼저 diff에 다른 점을 적고(없으면 "없음") label을 정한다.',
     `[원문]\n${item}\n\n[기억한 말]\n${said}`, arr({ diff: { type: 'string' }, label: { type: 'string', enum: ['ok', 'wrong'] } }, ['diff', 'label']));
+  return { label: j.label === 'ok' ? 'ok' : 'wrong', diff: j.diff || '' };
+}
+
+// 다시 말하기: 질문이 묻는 부분만 비교(항목 전체와 비교하면 묻지 않은 부분을 "빠졌다"고 봄)
+export async function compareAnswer(cfg, item, q, said) {
+  const j = await chatJSON(cfg, '안내문 원문, 그 원문을 확인하려고 한 질문, 사람의 답이 있다. 질문이 묻는 부분만 원문과 비교한다. 그 부분의 시각·날짜·숫자·횟수·조건·대상·해도 됨/하면 안 됨이 원문과 어긋나면 wrong, 맞으면 ok. 질문이 묻지 않은 부분은 보지 않는다. 먼저 diff에 다른 점을 적고(없으면 "없음") label을 정한다.',
+    `[원문]\n${item}\n\n[질문]\n${q}\n\n[답]\n${said}`, arr({ diff: { type: 'string' }, label: { type: 'string', enum: ['ok', 'wrong'] } }, ['diff', 'label']));
   return { label: j.label === 'ok' ? 'ok' : 'wrong', diff: j.diff || '' };
 }
 
