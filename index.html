@@ -37,6 +37,8 @@ input[type=file]{display:none}
 label{font-size:15px}
 .opts{display:grid;gap:8px}
 #apiBox{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+#apiBox[hidden]{display:none}
+.card.asking .pair>div:first-child,.card.asking .diff,.card.asking .codeNote{filter:blur(6px);user-select:none}
 #apiBox input{font:inherit;font-size:14px;padding:7px;border:1px solid var(--line)}
 #apiBox input:first-child{grid-column:1/-1}
 select{font:inherit;font-size:15px;padding:6px;border:1px solid var(--line);background:#fff}
@@ -116,7 +118,7 @@ button.mini:hover{border-color:#111}
   </section>
   <section class="step full" id="runBox">
     <div class="num">04</div><h2>확인</h2>
-    <div class="row"><button class="primary" id="run">내 기억 확인</button></div>
+    <div class="row"><button class="primary" id="run">내 기억 확인</button><small class="muted" id="runProg"></small></div>
     <p class="muted" style="font-size:14px;margin:10px 0">AI가 하는 일과 코드가 하는 일을 아래에 그대로 보여 줍니다.</p>
     <ol id="log"></ol>
   </section>
@@ -127,6 +129,6 @@ button.mini:hover{border-color:#111}
   </section>
 </div></main>
 <footer class="wrap">판정 정확도: 공개 안내문 6개·판정 192개로 잰 값은 README에 있습니다. AI는 틀릴 수 있으니 결과 카드의 원문과 내 말을 직접 비교하세요.</footer>
-<script type="module" src="app.js?v=04662fa"></script>
+<script type="module" src="app.js?v=PLACEHOLDER"></script>
 </body>
 </html>

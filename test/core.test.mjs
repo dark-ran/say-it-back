@@ -12,6 +12,7 @@ assert.equal(numberMismatch('저녁식사는 7시 전에 흰죽을 드세요', '
 assert.equal(numberMismatch('자정 12시 이후 금식', '밤 열두 시 넘으면 굶어'), null);
 assert.equal(numberMismatch('15분 간격으로 네 번', '약은 다 먹어야 돼'), null);
 assert.ok(numberMismatch('15분 간격으로 4번 나누어', '30분마다 마셔'));
+assert.ok(numberMismatch('저녁식사는 7시 전에 흰죽을 드시고 자정 12시 이후 금식', '흰죽은 아홉 시 전에, 밤 열두 시부터 굶어요'));  // 12가 겹쳐도 9시를 잡음
 assert.ok(grounded('흰죽 아홉 시 전에', '전날 저녁은 흰죽 먹는데 아홉 시 전에만 먹으면 되고'));
 assert.ok(!grounded('혈압약은 먹어도 된다', '전날 저녁은 흰죽 먹는데'));
 assert.deepEqual(splitSpoken('음, 그러니까 전날은 죽 먹고, 밤에는 굶어요. 약은 네 번.'), ['그러니까 전날은 죽 먹고', '밤에는 굶어요.', '약은 네 번.']);

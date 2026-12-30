@@ -49,7 +49,7 @@ export function numberMismatch(item, said) {
   for (const u of new Set(a.map(x => x.u))) {
     const an = a.filter(x => x.u === u).map(x => x.n), bn = b.filter(x => x.u === u).map(x => x.n);
     const norm = n => (u === '시' ? n % 12 || 12 : n);  // 시각은 오전·오후를 빼고도 비교
-    if (bn.length && !bn.some(n => an.includes(n)) && !bn.some(n => an.map(norm).includes(norm(n)))) return { unit: u, item: an, said: bn };
+    if (bn.some(n => !an.map(norm).includes(norm(n)))) return { unit: u, item: an, said: bn };
   }
   return null;
 }

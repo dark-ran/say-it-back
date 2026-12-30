@@ -11,7 +11,7 @@ MODELS.forEach(m => $('#model').add(new Option(m.label, m.id)));
 document.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => { $('#apiBox').hidden = cfg().mode !== 'api'; });
 const cfg = () => document.querySelector('input[name=mode]:checked').value === 'api'
   ? { mode: 'api', base: $('#apiBase').value, key: $('#apiKey').value, model: $('#apiModel').value } : { mode: 'webllm', model: $('#model').value };
-const prog = (t, p) => { $('#progressText').textContent = t; if (p != null) $('#progress').value = p; };
+const prog = (t, p) => { $('#progressText').textContent = t; $('#runProg').textContent = t; if (p != null) $('#progress').value = p; };
 const log = (k, t) => { const li = document.createElement('li'); li.className = k === 'sub' ? 'sub' : k === 'err' ? 'err' : ''; li.textContent = (k === 'ai' ? 'AI · ' : k === 'code' ? '코드 · ' : '') + t; $('#log').append(li); li.scrollIntoView({ block: 'nearest' }); };
 
 EXAMPLES.forEach(ex => { const b = document.createElement('button'); b.textContent = '견본: ' + ex.title.replace(/\s*\(.*\)/, ''); b.onclick = () => { $('#notice').value = ex.text; $('#notice').dispatchEvent(new Event('input')); log('code', `견본 불러옴 — 출처 ${ex.source}`); }; $('#exampleBtns').append(b); });
@@ -30,7 +30,8 @@ function recorder(btn, state, target) {
   let stop = null;
   btn.onclick = async () => {
     try {
-      if (!stop) { stop = await startRecording(); btn.classList.add('on'); btn.textContent = '■ 녹음 끝내기'; state.textContent = '듣고 있습니다…'; return; }
+      if (!stop) { stop = await startRecording(); if (cfg().mode === 'webllm') ready().catch(() => {});  // 말하는 동안 판정 모델을 미리 받음
+        btn.classList.add('on'); btn.textContent = '■ 녹음 끝내기'; state.textContent = '듣고 있습니다…'; return; }
       const blob = await stop(); stop = null; btn.classList.remove('on'); btn.textContent = '● 다시 녹음'; btn.disabled = true;
       state.textContent = '받아쓰기 모델 준비 중…'; await loadASR(t => state.textContent = t);
       state.textContent = '받아쓰는 중…'; const text = await transcribe(blob);
@@ -60,14 +61,20 @@ function render() {
 // 틀리거나 빠진 항목: AI가 확인 질문을 만들고, 답을 듣고 그 항목만 다시 판정
 async function retry(i) {
   const box = $('#retry' + i); box.hidden = false; box.innerHTML = '<p>AI가 질문을 만드는 중…</p>';
-  const c = await ready(); const q = await askBack(c, current.its[i], current.res[i].diff);
+  box.closest('.card').classList.add('asking');  // 답하는 동안 이 카드의 원문·다른 점을 가림
+  let c, q;
+  try { c = await ready(); q = await askBack(c, current.its[i], current.res[i].diff); }
+  catch (e) { box.innerHTML = `<p class="err">질문을 만들지 못했습니다: ${esc(e.message)}</p>`; box.closest('.card').classList.remove('asking'); return; }
   box.innerHTML = `<p>${esc(q)}</p><div class="row"><button id="rr${i}">● 녹음 시작</button><span class="muted" id="rs${i}"></span></div><textarea id="ra${i}" placeholder="말하거나 글로 답하세요"></textarea><div class="row"><button id="rj${i}">답 확인</button></div>`;
   recorder($('#rr' + i), $('#rs' + i), $('#ra' + i));
   $('#rj' + i).onclick = async () => {
     const said = $('#ra' + i).value.trim(); if (!said) return;
     $('#rj' + i).disabled = true; log('ai', `${i + 1}번 항목 다시 판정`);
-    const r = await compareAnswer(c, current.its[i], q, said);
-    current.res[i] = { ...r, said: `(질문: ${q}) ${said}`, code: [`다시 말하기: AI가 원문에서 뽑은 정답 "${r.part}"과 ${r.by === 'code' ? '코드가 숫자를' : 'AI가 뜻을'} 비교했습니다`], retried: true }; log('sub', `${i + 1}번 항목: ${NAME[r.label]}`); render();
+    let r;
+    try { r = await compareAnswer(c, current.its[i], q, said); }
+    catch (e) { log('err', '오류: ' + e.message); $('#rj' + i).disabled = false; return; }
+    const how = { code: '코드가 숫자를', ai: 'AI가 뜻을', both: '코드가 숫자를, AI가 뜻을' }[r.by];
+    current.res[i] = { ...r, said: `(질문: ${q}) ${said}`, code: [`다시 말하기: AI가 원문에서 뽑은 정답 "${r.part}"과 ${how} 비교했습니다`], retried: true }; log('sub', `${i + 1}번 항목: ${NAME[r.label]}`); render();
   };
 }
 
